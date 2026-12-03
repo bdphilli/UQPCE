@@ -1,120 +1,85 @@
+from typing import Any, Literal
+
 import numpy as np
-import openmdao.api as om
-import jax.numpy as jnp
+from pydantic import Field, model_validator
+
+import om4.api as om
 
 from uqpce.mdao.cdf.cdfresidcomp import CDFResidComp
 
 
 class CDFGroup(om.Group):
+    """
+    Confidence interval from a smooth (tanh) CDF, solved for with Newton.
 
-    def initialize(self):
-        self.options.declare('vec_size', types=int)
-        self.options.declare(
-            'alpha', types=float, default=0.05,
-            desc='Single-sided upper confidence interval of (1-alpha)'
-        )
-        self.options.declare('tanh_omega', types=float, default=1e-6)
-        self.options.declare(
-            'tail', values=['lower', 'upper'], allow_none=False
-        )
-        self.options.declare('aleatory_cnt', types=int, allow_none=False)
-        self.options.declare('epistemic_cnt', types=int, allow_none=False)
-        self.options.declare(
-            'sample_ref0', types=(float, int), default=0.0,
-            desc='Scaling parameter. The value in the user-defined units of '
-            'this output variable when the scaled value is 0. Default is 0.'
-        )
-        self.options.declare(
-            'sample_ref', types=(float, int), default=1.0,
-            desc='Scaling parameter. The value in the user-defined units of '
-            'this output variable when the scaled value is 1. Default is 1.'
-        )
+    ``f_ci`` is the value at which the smoothed empirical CDF of each epistemic curve
+    of ``f_sampled`` equals the target probability. With epistemic uncertainty the
+    per-curve values are aggregated with a KS max (upper) or min (lower) into ``ci``.
+    """
 
-    def setup(self):
+    vec_size: int = Field(description='Number of resampled points.')
+    alpha: float = Field(
+        default=0.05, description='Single-sided upper confidence interval of (1-alpha)'
+    )
+    tanh_omega: float = Field(default=1e-6, description='Width of the tanh step.')
+    tail: Literal['lower', 'upper'] = Field(description='Which tail of the interval.')
+    aleatory_cnt: int = Field(description='Number of aleatory samples.')
+    epistemic_cnt: int = Field(description='Number of epistemic samples.')
+    sample_ref0: float = Field(
+        default=0.0,
+        description='Scaling parameter. The value in the user-defined units of '
+        'this output variable when the scaled value is 0. Default is 0.'
+    )
+    sample_ref: float = Field(
+        default=1.0,
+        description='Scaling parameter. The value in the user-defined units of '
+        'this output variable when the scaled value is 1. Default is 1.'
+    )
 
-        vec_size = self.options['vec_size']
-        alpha = self.options['alpha']
-        tanh_omega = self.options['tanh_omega']
-        tail = self.options['tail']
-        aleat_cnt = self.options['aleatory_cnt']
-        epist_cnt = self.options['epistemic_cnt']
-        sample_ref0 = self.options['sample_ref0']
-        sample_ref = self.options['sample_ref']
+    @model_validator(mode='before')
+    @classmethod
+    def _build_subsystems(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or data.get('subsystems'):
+            return data
 
-        self.add_subsystem(
-            'cdf', CDFResidComp(
-                vec_size=vec_size, alpha=alpha, tanh_omega=tanh_omega,
-                tail=tail, aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
-                sample_ref0=sample_ref0, sample_ref=sample_ref
+        vec_size = int(data['vec_size'])
+        tail = data['tail']
+        aleat_cnt = int(data['aleatory_cnt'])
+        epist_cnt = int(data['epistemic_cnt'])
+
+        subsystems = {
+            'cdf': CDFResidComp(
+                vec_size=vec_size, alpha=data.get('alpha', 0.05),
+                tanh_omega=data.get('tanh_omega', 1e-6), tail=tail,
+                aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
+                sample_ref0=data.get('sample_ref0', 0.0),
+                sample_ref=data.get('sample_ref', 1.0),
+                promotes_inputs=[('samples', 'f_sampled'), 'f_ci'],
+                promotes_outputs=['ci_resid'],
             ),
-            promotes_inputs=[('samples', 'f_sampled'), 'f_ci'],
-            promotes_outputs=['ci_resid']
-        )
+            'bal': om.BalanceComp(
+                balances=[
+                    om.BalanceEq(name='f_ci', lhs_name='ci_resid', val=np.ones(epist_cnt))
+                ],
+                promotes_inputs=['ci_resid'], promotes_outputs=['f_ci'],
+            ),
+        }
+        connections = []
 
-        bal = self.add_subsystem(
-            'bal', om.BalanceComp(val=jnp.ones([epist_cnt])),
-            promotes_inputs=['ci_resid'], promotes_outputs=['f_ci']
-        )
-        bal.add_balance(
-            name='f_ci', lhs_name='ci_resid', val=jnp.ones([epist_cnt])
-        )
-
-        self.nonlinear_solver = om.NewtonSolver(solve_subsystems=False)
-        self.linear_solver = om.DirectSolver()
-
-        minimum = (self.options['tail'] == 'lower')
-
-        if vec_size == aleat_cnt:  # purely aleatoric
-            pass
-        else:
-            self.add_subsystem(
-                'ks', om.KSComp(width=epist_cnt, minimum=minimum, rho=1000.),
-                promotes_outputs=[('KS', 'ci')]
+        if vec_size != aleat_cnt:  # epistemic curves: aggregate with KS
+            subsystems['ks'] = om.KSComp(
+                width=epist_cnt, minimum=(tail == 'lower'), rho=1000.0,
+                promotes_outputs=[('KS', 'ci')],
             )
-            self.connect('f_ci', 'ks.g')
+            connections.append(om.Connection(src='f_ci', tgt='ks.g'))
+
+        data['subsystems'] = subsystems
+        data['connections'] = connections + list(data.get('connections', []))
+        data.setdefault('nonlinear_solver', om.NewtonSolver())
+        data.setdefault('linear_solver', om.DirectSolver())
+        return data
 
     def guess_nonlinear(self, inputs, outputs, residuals):
-        aleatory_cnt = self.options['aleatory_cnt']
-        samples = inputs['cdf.samples']
-        x = jnp.reshape(samples, (-1, aleatory_cnt))
-        outputs['f_ci'] = jnp.percentile(  # find CI of curves
-            x, self._get_subsystem('cdf')._sig*100, axis=1
-        )
-        self._truth = jnp.max(outputs['f_ci'])
-
-
-if __name__ == '__main__':
-
-    from scipy.stats import binom, norm
-
-    lower = -2
-    upper = 2
-
-    alpha = 0.05
-    aleat_cnt = 40
-    epist_cnt = 1
-    vec_size = aleat_cnt * epist_cnt
-
-    np.random.seed(1)
-    samps = (
-        binom.rvs(n=5, p=0.3, size=vec_size)
-        + norm.rvs(0, 0.05, size=vec_size)
-    )
-
-    prob = om.Problem()
-    prob.model.add_subsystem(
-        'comp',
-        CDFGroup(
-            alpha=alpha, tanh_omega=0.005, tail='upper', vec_size=vec_size,
-            epistemic_cnt=epist_cnt, aleatory_cnt=aleat_cnt, sample_ref0=-0.13,
-            sample_ref=4.1
-        ),
-        promotes_inputs=['*'], promotes_outputs=['*']
-    )
-
-    prob.setup(force_alloc_complex=True)
-    prob.set_val('f_sampled', samps)
-    prob.run_model()
-
-    with np.printoptions(threshold=np.inf):
-        prob.check_partials(compact_print=True, method='cs')
+        sig = (1 - self.alpha / 2) if self.tail == 'upper' else self.alpha / 2
+        x = np.reshape(inputs['f_sampled'], (-1, self.aleatory_cnt))
+        outputs['f_ci'] = np.percentile(x, sig * 100, axis=1)  # find CI of curves

@@ -1,11 +1,11 @@
 import unittest
 
 import numpy as np
-import openmdao.api as om
-import openmdao.utils.assert_utils as om_assert
+import om4.api as om
 
 from uqpce import MultiUQPCEGroup, UQPCEGroup
 from uqpce.examples.paraboloid.paraboloid import paraboloid
+from uqpce.test_suite.test_uqpce.mdao.partials_utils import assert_check_partials
 
 
 class TestUQPCEGroup(unittest.TestCase):
@@ -29,60 +29,50 @@ class TestUQPCEGroup(unittest.TestCase):
         resampled_var_basis[:,1] = np.linspace(-2, 2, num=total_cnt)
         resampled_var_basis[:,2] = np.linspace(-1, 1, num=total_cnt)
 
-        prob = om.Problem(reports=False)
-        prob.model.add_subsystem(
-            'parab', paraboloid.Paraboloid(vec_size=6),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-        prob.model.add_subsystem(
-            'comp',
-            UQPCEGroup(
+        prob = om.Problem(model=om.Group(subsystems={
+            'parab': paraboloid.Paraboloid(
+                vec_size=6, promotes_inputs=['*'], promotes_outputs=['*']
+            ),
+            'comp': UQPCEGroup(
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt, sample_ref0=100,
-                sample_ref=125, use_tanh_ci=True
+                sample_ref=125, use_tanh_ci=True,
+                promotes_inputs=[('responses', 'f_abxy')], promotes_outputs=['*'],
             ),
-            promotes_inputs=[('responses', 'f_abxy')], promotes_outputs=['*']
-        )
-
-        prob.setup(force_alloc_complex=True)
+        }))
         prob.set_val('uncerta', np.array([1, 2, 3, 4, 5, 6]))
         prob.set_val('uncertb', np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
         prob.set_val('desx', 2)
         prob.set_val('desy', 3.1)
         prob.run_model()
 
-        self.cs_partials = prob.check_partials(out_stream=None, method='cs')
+        self.cs_partials = prob.check_partials(differentiator='cs')
 
         ########################################################################
-        prob = om.Problem(reports=False)
-        prob.model.add_subsystem(
-            'parab', paraboloid.Paraboloid(vec_size=6),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-        prob.model.add_subsystem(
-            'comp',
-            UQPCEGroup(
+        prob = om.Problem(model=om.Group(subsystems={
+            'parab': paraboloid.Paraboloid(
+                vec_size=6, promotes_inputs=['*'], promotes_outputs=['*']
+            ),
+            'comp': UQPCEGroup(
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
-                use_tanh_ci=False
+                use_tanh_ci=False,
+                promotes_inputs=[('responses', 'f_abxy')], promotes_outputs=['*'],
             ),
-            promotes_inputs=[('responses', 'f_abxy')], promotes_outputs=['*']
-        )
-
-        prob.setup(force_alloc_complex=True)
+        }))
         prob.set_val('uncerta', np.array([1, 2, 3, 4, 5, 6]))
         prob.set_val('uncertb', np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
         prob.set_val('desx', 2)
         prob.set_val('desy', 3.1)
         prob.run_model()
 
-        self.fd_partials = prob.check_partials(out_stream=None, method='fd')
+        self.fd_partials = prob.check_partials(differentiator='fd')
 
     def test_partials(self):
-        om_assert.assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
-        om_assert.assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
+        assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
+        assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
 
 
 class TestMultiUQPCEGroup(unittest.TestCase):
@@ -106,62 +96,52 @@ class TestMultiUQPCEGroup(unittest.TestCase):
         resampled_var_basis[:,1] = np.linspace(-2, 2, num=total_cnt)
         resampled_var_basis[:,2] = np.linspace(-1, 1, num=total_cnt)
 
-        prob = om.Problem(reports=False)
-        prob.model.add_subsystem(
-            'parab', paraboloid.Paraboloid(vec_size=6),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-        prob.model.add_subsystem(
-            'comp',
-            MultiUQPCEGroup(
+        prob = om.Problem(model=om.Group(subsystems={
+            'parab': paraboloid.Paraboloid(
+                vec_size=6, promotes_inputs=['*'], promotes_outputs=['*']
+            ),
+            'comp': MultiUQPCEGroup(
                 uncert_list=['f_abxy'],
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt, sample_ref0=[100],
-                sample_ref=[125], use_tanh_ci=True
+                sample_ref=[125], use_tanh_ci=True,
+                promotes_inputs=['*'], promotes_outputs=['*'],
             ),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-
-        prob.setup(force_alloc_complex=True)
+        }))
         prob.set_val('uncerta', np.array([1, 2, 3, 4, 5, 6]))
         prob.set_val('uncertb', np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
         prob.set_val('desx', 2)
         prob.set_val('desy', 3.1)
         prob.run_model()
 
-        self.cs_partials = prob.check_partials(out_stream=None, method='cs')
+        self.cs_partials = prob.check_partials(differentiator='cs')
 
         ########################################################################
-        prob = om.Problem(reports=False)
-        prob.model.add_subsystem(
-            'parab', paraboloid.Paraboloid(vec_size=6),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-        prob.model.add_subsystem(
-            'comp',
-            MultiUQPCEGroup(
+        prob = om.Problem(model=om.Group(subsystems={
+            'parab': paraboloid.Paraboloid(
+                vec_size=6, promotes_inputs=['*'], promotes_outputs=['*']
+            ),
+            'comp': MultiUQPCEGroup(
                 uncert_list=['f_abxy'],
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
-                use_tanh_ci=False
+                use_tanh_ci=False,
+                promotes_inputs=['*'], promotes_outputs=['*'],
             ),
-            promotes_inputs=['*'], promotes_outputs=['*']
-        )
-
-        prob.setup(force_alloc_complex=True)
+        }))
         prob.set_val('uncerta', np.array([1, 2, 3, 4, 5, 6]))
         prob.set_val('uncertb', np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
         prob.set_val('desx', 2)
         prob.set_val('desy', 3.1)
         prob.run_model()
 
-        self.fd_partials = prob.check_partials(out_stream=None, method='fd')
+        self.fd_partials = prob.check_partials(differentiator='fd')
 
     def test_partials(self):
-        om_assert.assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
-        om_assert.assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
+        assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
+        assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
 
 
 if __name__ == '__main__':

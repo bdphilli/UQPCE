@@ -1,111 +1,100 @@
+from typing import Any, Literal
+
 import numpy as np
-import openmdao.api as om
-from openmdao.jax_funcs import act_tanh
-import jax.numpy as jnp
+from pydantic import Field, model_validator
+
+import om4.api as om
 
 
-class CDFResidComp(om.JaxExplicitComponent):
+def act_tanh(x, mu=1.0e-2, z=0.0, a=-1.0, b=1.0):
+    """
+    Smooth step from ``a`` (x << z) to ``b`` (x >> z) of width ``mu``.
+
+    Same definition as ``openmdao.jax_funcs.act_tanh`` in OpenMDAO 3, in numpy
+    (complex-step safe).
+    """
+    dy = b - a
+    tanh_term = np.tanh((x - z) / mu)
+    return 0.5 * dy * (1.0 + tanh_term) + a
+
+
+class CDFResidComp(om.ExplicitComponent):
     """
     Component class to calculate the residual between the current tanh function
     evaluation sum and the confidence-interval-based value that it is desired
     to be.
+
+    ``ci_resid[j] = mean_i act_tanh(x_ij; z=f_ci[j]) - sig`` over the aleatory samples
+    ``i`` of epistemic curve ``j``, with ``a=1, b=0`` so the tanh counts the samples
+    below ``f_ci`` (a smoothed empirical CDF). Samples and ``f_ci`` are scaled by
+    ``(v - sample_ref0) / sample_ref`` first.
+
+    Written with numpy and analytic partials rather than as a JAX component, for the
+    same reason as ``CDFComp``: OM4's JAX sparsity detection is too slow at UQPCE's
+    resample sizes.
     """
 
-    def initialize(self):
-        self.options.declare('vec_size', types=int)
-
-        # The probability of the response is greater than the 1-alpha value
-        # i.e. alpha=0.05 corresponds to the cumulative probability of 95%
-        self.options.declare(
-            'alpha', types=float, default=0.05,
-            desc='Single-sided upper confidence interval of (1-alpha)'
-        )
-        self.options.declare('tanh_omega', types=float, default=1e-6)
-        self.options.declare('aleatory_cnt', types=int, allow_none=False)
-        self.options.declare('epistemic_cnt', types=int, allow_none=False)
-        self.options.declare(
-            'tail', values=['lower', 'upper'], allow_none=False
-        )
-        self.options.declare(
-            'sample_ref0', types=(float, int), default=0.0,
-            desc='Reference scale for 0 of the sample data'
-        )
-        self.options.declare(
-            'sample_ref', types=(float, int), default=1.0,
-            desc='Reference scale for 1 of the sample data'
-        )
-
-        self._no_check_partials = True
-
-    def setup(self):
-        alpha = self.options['alpha']
-        aleat_cnt = self.options['aleatory_cnt']
-        epist_cnt = self.options['epistemic_cnt']
-
-        self.add_input('samples', shape=(epist_cnt*aleat_cnt,))
-        self.add_input('f_ci', shape=(epist_cnt,))
-
-        self.add_output('ci_resid', shape=(epist_cnt,))
-
-        self._sig = (1-alpha/2) if self.options['tail'] == 'upper' else alpha/2
-
-    def get_self_statics(self):
-        return (
-            self.options['alpha'], self.options['tanh_omega'],
-            self.options['aleatory_cnt'], self.options['sample_ref0'],
-            self.options['sample_ref'],
-        )
-
-    def compute_primal(self, samples, f_ci):
-        sample_ref0 = self.options['sample_ref0']
-        sample_ref = self.options['sample_ref']
-        aleat_cnt = self.options['aleatory_cnt']
-        tanh_omega = self.options['tanh_omega']
-
-        f_sampled = (samples - sample_ref0) / sample_ref
-        f_ci = (f_ci - sample_ref0) / sample_ref
-
-        x = jnp.transpose(jnp.reshape(f_sampled, (-1, aleat_cnt)))
-        dlt = jnp.transpose(act_tanh(x, mu=tanh_omega, z=f_ci, a=1, b=0))
-
-        return (jnp.sum(dlt, axis=1) / aleat_cnt) - self._sig
-
-
-if __name__ == '__main__':
-
-    lower = -2
-    upper = 2
-
-    alpha = 0.05
-    epist_cnt = 1
-    aleat_cnt = 10000
-    vec_size = aleat_cnt*epist_cnt
-
-    np.random.seed(1)
-    samps = np.random.uniform(low=lower, high=upper, size=vec_size)
-    ci_init = np.quantile(samps.reshape(-1, aleat_cnt), 1-alpha/2)
-    prob = om.Problem()
-    prob.model.add_subsystem(
-        'res_cdf', CDFResidComp(
-            vec_size=vec_size, alpha=alpha, tanh_omega=0.001, tail='upper',
-            aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt
-        ),
-        promotes_inputs=['samples', 'f_ci'],
-        promotes_outputs=['ci_resid']
+    vec_size: int | None = Field(default=None, description='Number of resampled points.')
+    # The probability of the response is greater than the 1-alpha value
+    # i.e. alpha=0.05 corresponds to the cumulative probability of 95%
+    alpha: float = Field(
+        default=0.05, description='Single-sided upper confidence interval of (1-alpha)'
     )
+    tanh_omega: float = Field(default=1e-6, description='Width of the tanh step.')
+    aleatory_cnt: int = Field(description='Number of aleatory samples.')
+    epistemic_cnt: int = Field(description='Number of epistemic samples.')
+    tail: Literal['lower', 'upper'] = Field(description='Which tail of the interval.')
+    sample_ref0: float = Field(default=0.0, description='Reference scale for 0 of the sample data')
+    sample_ref: float = Field(default=1.0, description='Reference scale for 1 of the sample data')
 
-    bal = prob.model.add_subsystem(
-        'bal', om.BalanceComp(val=np.ones([epist_cnt])),
-        promotes_inputs=['ci_resid'], promotes_outputs=['f_ci']
-    )
-    bal.add_balance(name='f_ci', lhs_name='ci_resid', val=np.ones([epist_cnt]))
+    @model_validator(mode='before')
+    @classmethod
+    def _build_vars(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or 'aleatory_cnt' not in data:
+            return data
 
-    prob.model.nonlinear_solver = om.NewtonSolver(solve_subsystems=False)
-    prob.model.linear_solver = om.DirectSolver()
+        epist_cnt = int(data['epistemic_cnt'])
+        aleat_cnt = int(data['aleatory_cnt'])
+        total = epist_cnt * aleat_cnt
+        data['inputs'] = {
+            'samples': om.InputVar(shape=(total,)),
+            'f_ci': om.InputVar(shape=(epist_cnt,)),
+        }
+        data['outputs'] = {'ci_resid': om.OutputVar(shape=(epist_cnt,))}
+        # Residual j depends on the samples of curve j and on f_ci[j] only.
+        data['partials'] = [
+            om.PartialsSpec(
+                of='ci_resid', wrt='samples',
+                rows=np.repeat(np.arange(epist_cnt), aleat_cnt), cols=np.arange(total),
+            ),
+            om.PartialsSpec(
+                of='ci_resid', wrt='f_ci',
+                rows=np.arange(epist_cnt), cols=np.arange(epist_cnt),
+            ),
+        ]
+        return data
 
-    prob.setup(force_alloc_complex=True)
-    prob.set_val('res_cdf.samples', samps)
-    prob.set_val('bal.f_ci', ci_init)
-    prob.run_model()
+    @property
+    def sig(self) -> float:
+        """The cumulative probability of the interval end."""
+        return (1 - self.alpha / 2) if self.tail == 'upper' else self.alpha / 2
 
-    prob.check_partials(compact_print=True, method='cs')
+    def _scaled(self, inputs):
+        ref0, ref = self.sample_ref0, self.sample_ref
+        x = np.reshape((inputs['samples'] - ref0) / ref, (-1, self.aleatory_cnt))
+        z = (inputs['f_ci'] - ref0) / ref
+        return x, z
+
+    def compute_outputs(self, inputs, outputs):
+        x, z = self._scaled(inputs)
+        dlt = act_tanh(x, mu=self.tanh_omega, z=z[:, np.newaxis], a=1, b=0)
+        outputs['ci_resid'] = (np.sum(dlt, axis=1) / self.aleatory_cnt) - self.sig
+
+    def compute_partials(self, inputs, partials):
+        x, z = self._scaled(inputs)
+        mu = self.tanh_omega
+        # d act_tanh / dx with a=1, b=0 is -0.5 * sech^2((x - z) / mu) / mu
+        sech2 = 1.0 - np.tanh((x - z[:, np.newaxis]) / mu) ** 2
+        d_dx = -0.5 * sech2 / mu / self.aleatory_cnt / self.sample_ref
+        partials['ci_resid', 'samples'] = d_dx.ravel()
+        partials['ci_resid', 'f_ci'] = -np.sum(d_dx, axis=1)

@@ -1,6 +1,11 @@
 """OpenMDAO component for computing Sobol sensitivity indices."""
+from typing import Any
+
 import numpy as np
-import openmdao.api as om
+from pydantic import Field, model_validator
+
+import om4.api as om
+from om4.utils.types import FloatNpArray
 from uqpce.pce._helpers import calc_sobols, create_total_sobols
 
 
@@ -21,56 +26,52 @@ class SobolComp(om.ExplicitComponent):
         total_sobol[j] = Σ sobol[i-1] where variable j appears in term i
     """
 
-    def initialize(self):
-        """Declare options for the component."""
-        self.options.declare(
-            'norm_sq', types=np.ndarray, allow_none=False,
-            desc='Norm squared for PCE terms'
-        )
-        self.options.declare(
-            'model_matrix', types=np.ndarray, allow_none=False,
-            desc='Interaction matrix for computing total Sobols. '
-                 'Shape: (n_terms, n_vars). Entry [i,j] indicates if variable j '
-                 'appears in PCE term i.'
-        )
+    norm_sq: FloatNpArray = Field(description='Norm squared for PCE terms')
+    model_matrix: FloatNpArray = Field(
+        description='Interaction matrix for computing total Sobols. '
+                    'Shape: (n_terms, n_vars). Entry [i,j] indicates if variable j '
+                    'appears in PCE term i.'
+    )
 
-    def setup(self):
-        """Set up inputs and outputs for the component."""
-        norm_sq = self.options['norm_sq']
-        model_matrix = self.options['model_matrix']
+    @model_validator(mode='before')
+    @classmethod
+    def _build_vars(cls, data: Any) -> Any:
+        """Declare inputs, outputs and (dense, exact) partials from the option sizes."""
+        if not isinstance(data, dict) or 'norm_sq' not in data or 'model_matrix' not in data:
+            return data
 
-        n_terms = len(norm_sq)
-        n_vars = model_matrix.shape[1]
+        n_terms = np.asarray(data['norm_sq']).size
+        n_vars = np.asarray(data['model_matrix']).shape[1]
         n_sobols = n_terms - 1  # Exclude intercept
 
-        # Input: PCE coefficients from CoefficientsComp
-        self.add_input(
-            'matrix_coeffs', shape=(n_terms,),
-            desc='PCE coefficients from CoefficientsComp'
-        )
+        data['inputs'] = {
+            # Input: PCE coefficients from CoefficientsComp
+            'matrix_coeffs': om.InputVar(
+                shape=(n_terms,), desc='PCE coefficients from CoefficientsComp'
+            ),
+        }
+        data['outputs'] = {
+            # Individual Sobol indices (one per PCE term, excluding intercept)
+            'sobols': om.OutputVar(
+                shape=(n_sobols,),
+                desc='Individual Sobol indices (variance contribution per PCE term)'
+            ),
+            # Total Sobol indices (one per uncertain variable)
+            'total_sobols': om.OutputVar(
+                shape=(n_vars,),
+                desc='Total Sobol indices (variance contribution per variable, '
+                     'including interactions)'
+            ),
+        }
+        # Individual Sobols depend on all coefficients (through variance in the
+        # denominator); total Sobols are linear combinations of them. Declared dense.
+        data['partials'] = [
+            om.PartialsSpec(of='sobols', wrt='matrix_coeffs'),
+            om.PartialsSpec(of='total_sobols', wrt='matrix_coeffs'),
+        ]
+        return data
 
-        # Output: Individual Sobol indices (one per PCE term, excluding intercept)
-        self.add_output(
-            'sobols', shape=(n_sobols,),
-            desc='Individual Sobol indices (variance contribution per PCE term)'
-        )
-
-        # Output: Total Sobol indices (one per uncertain variable)
-        self.add_output(
-            'total_sobols', shape=(n_vars,),
-            desc='Total Sobol indices (variance contribution per variable, including interactions)'
-        )
-
-        # Declare partials with analytic derivatives
-        # Individual Sobols depend on all coefficients (through variance in denominator)
-        self.declare_partials('sobols', 'matrix_coeffs', method='exact')
-
-        # Total Sobols are linear combinations of individual Sobols
-        # The Jacobian is sparse based on model_matrix structure
-        # For simplicity, declare as dense (could optimize to sparse later)
-        self.declare_partials('total_sobols', 'matrix_coeffs', method='exact')
-
-    def compute(self, inputs, outputs):
+    def compute_outputs(self, inputs, outputs):
         """
         Compute Sobols using existing UQPCE functions.
 
@@ -81,8 +82,8 @@ class SobolComp(om.ExplicitComponent):
         Supports complex step by taking real part of complex inputs.
         """
         matrix_coeffs = inputs['matrix_coeffs']
-        norm_sq = self.options['norm_sq']
-        model_matrix = self.options['model_matrix']
+        norm_sq = self.norm_sq
+        model_matrix = self.model_matrix
 
         # Handle complex step: UQPCE functions don't support complex,
         # but Sobols are real-valued functions of real coefficients
@@ -122,8 +123,8 @@ class SobolComp(om.ExplicitComponent):
         ∂total_sobol[var]/∂coeff[j] = Σ ∂sobol[i]/∂coeff[j] for relevant i
         """
         matrix_coeffs = inputs['matrix_coeffs']
-        norm_sq = self.options['norm_sq']
-        model_matrix = self.options['model_matrix']
+        norm_sq = self.norm_sq.ravel()
+        model_matrix = self.model_matrix
 
         n_terms = len(matrix_coeffs)
         n_sobols = n_terms - 1
@@ -137,12 +138,12 @@ class SobolComp(om.ExplicitComponent):
         # norm_sq is 2D (n_terms, 1), extract scalar values
         variance = 0.0
         for i in range(1, n_terms):
-            variance += matrix_coeffs[i]**2 * float(norm_sq[i])
+            variance += matrix_coeffs[i]**2 * norm_sq[i]
 
         # Compute individual Sobols for derivative calculation
         sobols = np.zeros(n_sobols)
         for i in range(1, n_terms):
-            sobols[i-1] = (matrix_coeffs[i]**2 * float(norm_sq[i])) / variance
+            sobols[i-1] = (matrix_coeffs[i]**2 * norm_sq[i]) / variance
 
         # Initialize Jacobian matrix for d(sobols)/d(matrix_coeffs)
         jac_sobols = np.zeros((n_sobols, n_terms))
@@ -159,13 +160,13 @@ class SobolComp(om.ExplicitComponent):
                     # Derivative with respect to own coefficient
                     # ∂sobol[i]/∂coeff[i] = 2×coeff[i]×norm_sq[i]/variance × (1 - sobol[i])
                     jac_sobols[sobol_idx, j] = (
-                        2.0 * matrix_coeffs[i] * float(norm_sq[i]) / variance * (1.0 - sobols[sobol_idx])
+                        2.0 * matrix_coeffs[i] * norm_sq[i] / variance * (1.0 - sobols[sobol_idx])
                     )
                 else:
                     # Derivative with respect to other coefficients (through variance)
                     # ∂sobol[i]/∂coeff[j] = -2×coeff[j]×norm_sq[j]×sobol[i]/variance
                     jac_sobols[sobol_idx, j] = (
-                        -2.0 * matrix_coeffs[j] * float(norm_sq[j]) * sobols[sobol_idx] / variance
+                        -2.0 * matrix_coeffs[j] * norm_sq[j] * sobols[sobol_idx] / variance
                     )
 
         partials['sobols', 'matrix_coeffs'] = jac_sobols

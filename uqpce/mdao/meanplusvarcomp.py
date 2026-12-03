@@ -1,34 +1,20 @@
-import openmdao.api as om
-import numpy as np
+import om4.api as om
+
 
 class MeanPlusVarComp(om.ExplicitComponent):
+    """``mean_plus_var = mean + variance`` (the variance, not the standard deviation)."""
 
-    def setup(self):
+    inputs: dict[str, om.InputVar] = {
+        'mean': om.InputVar(shape=(1,)),
+        'variance': om.InputVar(shape=(1,)),
+    }
+    outputs: dict[str, om.OutputVar] = {
+        'mean_plus_var': om.OutputVar(shape=(1,)),
+    }
+    partials: list[om.PartialsSpec] = [
+        om.PartialsSpec(of='mean_plus_var', wrt='mean', val=1.0),
+        om.PartialsSpec(of='mean_plus_var', wrt='variance', val=1.0),
+    ]
 
-        self.add_input('mean', shape=(1,))
-        self.add_input('variance', shape=(1,))
-        self.add_output('mean_plus_var', shape=(1,))
-
-        self.declare_partials(of='mean_plus_var', wrt='mean', val=1)
-        self.declare_partials(of='mean_plus_var', wrt='variance', val=1)
-
-        self._no_check_partials = True
-
-    def compute(self, inputs, outputs):
-
+    def compute_outputs(self, inputs, outputs):
         outputs['mean_plus_var'] = inputs['mean'] + inputs['variance']
-
-if __name__ == '__main__':
-    import numpy as np
-
-    prob = om.Problem()
-    prob.model.add_subsystem(
-        'comp', MeanPlusVarComp(), promotes_inputs=['*'], promotes_outputs=['*']
-    )
-
-    prob.setup(force_alloc_complex=True)
-    prob.set_val('mean', 4.7)
-    prob.set_val('variance', 15)
-
-    prob.run_model()
-    prob.check_partials(compact_print=True, method='cs')

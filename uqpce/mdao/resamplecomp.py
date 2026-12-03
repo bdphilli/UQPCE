@@ -1,50 +1,34 @@
-import openmdao.api as om
+from typing import Any
+
 import numpy as np
+from pydantic import Field, model_validator
+
+import om4.api as om
+from om4.utils.types import FloatNpArray
+
 
 class ResampleComp(om.ExplicitComponent):
-    def initialize(self):
-        self.options.declare('resampled_var_basis', types=np.ndarray)
+    """Evaluate the PCE surrogate at the resampled points: ``resampled_var_basis @ coeffs``."""
 
-        self._no_check_partials = True
-
-    def setup(self):
-        resamp_var_basis = self.options['resampled_var_basis']
-        resamp_resp_cnt, term_cnt = resamp_var_basis.shape
-
-        self.add_input('matrix_coeffs', shape=(term_cnt,))
-        self.add_output('resampled_responses', shape=(resamp_resp_cnt,))
-
-        self.declare_partials(
-            of='resampled_responses', wrt='matrix_coeffs', 
-            val=resamp_var_basis
-        )
-
-    def compute(self, inputs, outputs):
-        matrix_coeffs = inputs['matrix_coeffs']
-        resamp_var_basis = self.options['resampled_var_basis']
-
-        outputs['resampled_responses'] = np.matmul(
-            resamp_var_basis, matrix_coeffs
-        )
-
-if __name__ == '__main__':
-    import numpy as np
-
-    prob = om.Problem()
-    resampled_var_basis = np.array([
-            [1.00000000e+00, -1.69821781e+00, 9.67008130e-01],
-            [ 1.00000000e+00, 2.64654707e-01, -5.54940304e-01],
-            [ 1.00000000e+00, 9.04884946e-02, -9.27743660e-01],
-            [ 1.00000000e+00, -1.27260262e+00, -3.13090952e-02],
-            [ 1.00000000e+00, -7.19942644e-01, 4.53624248e-01,]
-        ])
-    prob.model.add_subsystem(
-        'comp', ResampleComp(resampled_var_basis=resampled_var_basis), 
-        promotes_inputs=['*'], promotes_outputs=['*']
+    resampled_var_basis: FloatNpArray = Field(
+        description='The evaluated resampled variable basis, shape (resamp_cnt, term_cnt).'
     )
 
-    prob.setup(force_alloc_complex=True)
-    prob.set_val('matrix_coeffs', np.array([9.24875496, 0.22670994, 2.18217806]))
+    @model_validator(mode='before')
+    @classmethod
+    def _build_vars(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or 'resampled_var_basis' not in data:
+            return data
 
-    prob.run_model()
-    prob.check_partials(compact_print=True, method='cs')
+        basis = np.asarray(data['resampled_var_basis'], dtype=float)
+        resamp_cnt, term_cnt = basis.shape
+
+        data['inputs'] = {'matrix_coeffs': om.InputVar(shape=(term_cnt,))}
+        data['outputs'] = {'resampled_responses': om.OutputVar(shape=(resamp_cnt,))}
+        data['partials'] = [
+            om.PartialsSpec(of='resampled_responses', wrt='matrix_coeffs', val=basis)
+        ]
+        return data
+
+    def compute_outputs(self, inputs, outputs):
+        outputs['resampled_responses'] = self.resampled_var_basis @ inputs['matrix_coeffs']

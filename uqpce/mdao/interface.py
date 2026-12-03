@@ -5,7 +5,7 @@ import numpy as np
 
 from uqpce.pce.io import read_input_file
 from uqpce.pce.pce import PCE
-import openmdao.api as om
+import om4.api as om
 
 
 def initialize(input_file: str='input.yaml', matrix_file: str='run_matrix.dat', order: Union[None, int]=None):

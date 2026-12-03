@@ -2,7 +2,7 @@
 """Test script for SobolComp integration with UQPCEGroup."""
 
 import numpy as np
-import openmdao.api as om
+import om4.api as om
 from uqpce.mdao.sobolcomp import SobolComp
 from uqpce.mdao.uqpcegroup import UQPCEGroup
 from uqpce.pce._helpers import calc_sobols, create_total_sobols
@@ -35,17 +35,12 @@ def test_sobol_comp_standalone():
     matrix_coeffs = np.array([1.0, 0.5, 0.3, 0.2])
 
     # Create problem
-    prob = om.Problem()
-    prob.model = om.Group()
-
-    # Add component
-    prob.model.add_subsystem(
-        'sobol_comp',
-        SobolComp(norm_sq=norm_sq, model_matrix=model_matrix),
-        promotes=['*']
-    )
-
-    prob.setup()
+    prob = om.Problem(model=om.Group(subsystems={
+        'sobol_comp': SobolComp(
+            norm_sq=norm_sq, model_matrix=model_matrix,
+            promotes_inputs=['*'], promotes_outputs=['*'],
+        ),
+    }))
     prob.set_val('matrix_coeffs', matrix_coeffs)
     prob.run_model()
 
@@ -89,25 +84,21 @@ def test_sobol_comp_derivatives():
     matrix_coeffs = np.array([1.0, 0.5, 0.3, 0.2])
 
     # Create problem
-    prob = om.Problem()
-    prob.model = om.Group()
-
-    prob.model.add_subsystem(
-        'sobol_comp',
-        SobolComp(norm_sq=norm_sq, model_matrix=model_matrix),
-        promotes=['*']
-    )
-
-    prob.setup()
+    prob = om.Problem(model=om.Group(subsystems={
+        'sobol_comp': SobolComp(
+            norm_sq=norm_sq, model_matrix=model_matrix,
+            promotes_inputs=['*'], promotes_outputs=['*'],
+        ),
+    }))
     prob.set_val('matrix_coeffs', matrix_coeffs)
     prob.run_model()
 
     # Check analytic partials against finite differences
     # Note: SobolComp provides analytic derivatives but doesn't support complex step
     # because the underlying UQPCE functions don't support complex numbers
-    data = prob.check_partials(method='fd', step=1e-7, compact_print=False)
+    data = prob.check_partials(differentiator=om.FiniteDifference.forward(step=1e-7))
 
-    from openmdao.utils.assert_utils import assert_check_partials
+    from uqpce.test_suite.test_uqpce.mdao.partials_utils import assert_check_partials
     # Use reasonable tolerances for finite differences
     assert_check_partials(data, atol=1e-6, rtol=1e-6)
 

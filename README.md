@@ -8,6 +8,43 @@ If you are using UQPCE please [CITE](#citation) us!
 
 Documentation for the most recent verison of UQPCE can be found [here](https://nasa.github.io/UQPCE/intro.html).
 
+## OpenMDAO 4 port (branch `om4-port`)
+
+On this branch the OpenMDAO components in `uqpce.mdao` (`UQPCEGroup`, `MultiUQPCEGroup`,
+and the coefficient, variance, resample, mean-plus-variance, Sobol and confidence-interval
+components) are written for OpenMDAO 4 (`om4`), not OpenMDAO 3.
+
+- Install `om4` from source (`pip install -e <om4 checkout>`, plus its `jax` extra deps if
+  you use JAX components elsewhere), then `pip install --no-deps -e .` here with
+  `numpy scipy sympy PyYAML matplotlib`.
+- Components are Pydantic models: pass the former `options` as constructor arguments,
+  together with `promotes_inputs` / `promotes_outputs`, and add them to a group's
+  `subsystems` dict. For example:
+
+  ```python
+  import om4.api as om
+  from uqpce.mdao import interface
+  from uqpce.mdao.uqpcegroup import UQPCEGroup
+
+  d = interface.initialize_dict('input.yaml', 'run_matrix.dat')
+  prob = om.Problem(model=om.Group(subsystems={
+      'model': MyVectorizedModel(vec_size=d['resp_cnt'], promotes_outputs=['f']),
+      'uq': UQPCEGroup(
+          var_basis=d['var_basis'], norm_sq=d['norm_sq'],
+          resampled_var_basis=d['resampled_var_basis'], significance=d['significance'],
+          aleatory_cnt=d['aleatory_cnt'], epistemic_cnt=d['epistemic_cnt'], tail='upper',
+          promotes_inputs=[('responses', 'f')], promotes_outputs=['mean', 'variance', 'ci_upper'],
+      ),
+  }))
+  ```
+- The confidence-interval components (`CDFComp`, `CDFResidComp`) are plain numpy
+  components with analytic partials instead of JAX components: OM4's JAX sparsity
+  detection is quadratic in the length of their dense Jacobian row and takes minutes at
+  the usual 1e5 to 1e6 resampled points.
+- Ported and tested: `uqpce/mdao`, its tests in `test_suite/test_uqpce/mdao`, and the
+  paraboloid example. Not yet ported: the Sellar, GMM and Dymos projectile examples and
+  their tests, which still use OpenMDAO 3 / Dymos.
+
 ## Installation
 
 Install library with `pip install .` in the location of your choice.

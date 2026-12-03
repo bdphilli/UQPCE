@@ -1,9 +1,7 @@
 import unittest
 
-import matplotlib.pyplot as plt
 import numpy as np
-import openmdao.api as om
-from openmdao.jax_funcs import act_tanh
+import om4.api as om
 from scipy.stats import beta, expon, nbinom
 
 from uqpce.mdao.cdf.cdfgroup import CDFGroup
@@ -30,28 +28,22 @@ class TestCDFGroup(unittest.TestCase):
     def test_beta(self):
         alpha = 0.05
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFGroup(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=self.beta_samples.min(), sample_ref=self.beta_samples.max()
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFGroup(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=self.beta_samples.min(), sample_ref=self.beta_samples.max(),
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFGroup(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=self.beta_samples.min(), sample_ref=self.beta_samples.max()
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFGroup(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=self.beta_samples.min(), sample_ref=self.beta_samples.max(),
+            promotes_inputs=['*'],
         )
 
-        prob.setup()
-        prob.set_val('lower.cdf.samples', self.beta_samples)
-        prob.set_val('upper.cdf.samples', self.beta_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
+        prob.set_val('f_sampled', self.beta_samples)
         prob.run_model()
 
         ci_lower = prob.get_val('lower.f_ci')[0]
@@ -70,28 +62,22 @@ class TestCDFGroup(unittest.TestCase):
         alpha = 0.05
         tanh_omega = 1e-8
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFGroup(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=self.expon_samples.min(), sample_ref=self.expon_samples.max()
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFGroup(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=self.expon_samples.min(), sample_ref=self.expon_samples.max(),
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFGroup(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=self.expon_samples.min(), sample_ref=self.expon_samples.max()
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFGroup(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=self.expon_samples.min(), sample_ref=self.expon_samples.max(),
+            promotes_inputs=['*'],
         )
 
-        prob.setup()
-        prob.set_val('lower.cdf.samples', self.expon_samples)
-        prob.set_val('upper.cdf.samples', self.expon_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
+        prob.set_val('f_sampled', self.expon_samples)
         prob.run_model()
 
         ci_lower = prob.get_val('lower.f_ci')[0]
@@ -110,28 +96,22 @@ class TestCDFGroup(unittest.TestCase):
         alpha = 0.05
         tanh_omega = 1e-10
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFGroup(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=float(self.nbinom_samples.min()), sample_ref=float(self.nbinom_samples.max())
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFGroup(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=float(self.nbinom_samples.min()), sample_ref=float(self.nbinom_samples.max()),
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFGroup(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=float(self.nbinom_samples.min()), sample_ref=float(self.nbinom_samples.max())
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFGroup(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=float(self.nbinom_samples.min()), sample_ref=float(self.nbinom_samples.max()),
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
-        prob.set_val('lower.cdf.samples', self.nbinom_samples)
-        prob.set_val('upper.cdf.samples', self.nbinom_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
+        prob.set_val('f_sampled', self.nbinom_samples)
         prob.run_model()
 
         ci_lower = prob.get_val('lower.f_ci')[0]
@@ -152,28 +132,22 @@ class TestCDFGroup(unittest.TestCase):
 
         samps = self.beta_samples - self.expon_samples + self.nbinom_samples
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFGroup(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=samps.min(), sample_ref=samps.max()
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFGroup(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=samps.min(), sample_ref=samps.max(),
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFGroup(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=samps.min(), sample_ref=samps.max()
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFGroup(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=samps.min(), sample_ref=samps.max(),
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
-        prob.set_val('lower.cdf.samples', samps)
-        prob.set_val('upper.cdf.samples', samps)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
+        prob.set_val('f_sampled', samps)
         prob.run_model()
 
         ci_lower = prob.get_val('lower.f_ci')[0]
@@ -194,28 +168,22 @@ class TestCDFGroup(unittest.TestCase):
 
         samps = self.beta_samples**6 + self.expon_samples**5 - self.nbinom_samples**3
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFGroup(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=samps.min(), sample_ref=samps.max()
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFGroup(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=samps.min(), sample_ref=samps.max(),
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFGroup(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-                sample_ref0=samps.min(), sample_ref=samps.max()
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFGroup(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt, tanh_omega=tanh_omega,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            sample_ref0=samps.min(), sample_ref=samps.max(),
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
-        prob.set_val('lower.cdf.samples', samps)
-        prob.set_val('upper.cdf.samples', samps)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
+        prob.set_val('f_sampled', samps)
         prob.run_model()
 
         ci_lower = prob.get_val('lower.f_ci')[0]

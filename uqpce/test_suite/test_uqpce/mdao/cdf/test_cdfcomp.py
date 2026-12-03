@@ -1,7 +1,7 @@
 import unittest
 
 import numpy as np
-import openmdao.api as om
+import om4.api as om
 from scipy.stats import beta, expon, nbinom
 
 from uqpce.mdao.cdf.cdfcomp import CDFComp
@@ -27,25 +27,19 @@ class TestCDFComp(unittest.TestCase):
     def test_beta(self):
         alpha = 0.05
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFComp(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFComp(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFComp(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFComp(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
 
-        prob.setup()
-        prob.set_val('f_sampled', self.beta_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
         prob.set_val('f_sampled', self.beta_samples)
         prob.run_model()
 
@@ -65,25 +59,19 @@ class TestCDFComp(unittest.TestCase):
     def test_expon(self):
         alpha = 0.05
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFComp(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFComp(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFComp(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFComp(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
 
-        prob.setup()
-        prob.set_val('f_sampled', self.expon_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
         prob.set_val('f_sampled', self.expon_samples)
         prob.run_model()
 
@@ -103,25 +91,19 @@ class TestCDFComp(unittest.TestCase):
     def test_nbinom(self):
         alpha = 0.05
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFComp(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFComp(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFComp(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFComp(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
-        prob.set_val('f_sampled', self.nbinom_samples)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
         prob.set_val('f_sampled', self.nbinom_samples)
         prob.run_model()
 
@@ -142,24 +124,19 @@ class TestCDFComp(unittest.TestCase):
 
         samps = self.beta_samples - self.expon_samples + self.nbinom_samples
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFComp(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFComp(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFComp(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFComp(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
         prob.set_val('f_sampled', samps)
         prob.run_model()
 
@@ -180,25 +157,19 @@ class TestCDFComp(unittest.TestCase):
 
         samps = self.beta_samples**6 + self.expon_samples**5 - self.nbinom_samples**3
 
-        prob = om.Problem(reports=False)
-
-        prob.model.add_subsystem(
-            'lower',
-            CDFComp(
-                alpha=alpha, tail='lower', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems = {}
+        subsystems['lower'] = CDFComp(
+            alpha=alpha, tail='lower', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
-        prob.model.add_subsystem(
-            'upper',
-            CDFComp(
-                alpha=alpha, tail='upper', vec_size=aleat_cnt,
-                epistemic_cnt=1, aleatory_cnt=aleat_cnt,
-            ), promotes_inputs=['*']
+        subsystems['upper'] = CDFComp(
+            alpha=alpha, tail='upper', vec_size=aleat_cnt,
+            epistemic_cnt=1, aleatory_cnt=aleat_cnt,
+            promotes_inputs=['*'],
         )
 
-        prob.setup(force_alloc_complex=True)
-        prob.set_val('f_sampled', samps)
+        prob = om.Problem(model=om.Group(subsystems=subsystems))
         prob.set_val('f_sampled', samps)
         prob.run_model()
 
