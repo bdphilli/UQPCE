@@ -39,7 +39,7 @@ components) are written for OpenMDAO 4 (`om4`), not OpenMDAO 3.
   ```
 - The confidence-interval components (`CDFComp`, `CDFResidComp`) are JAX components,
   as in OpenMDAO 3. At the usual 1e5 to 1e6 resampled points they need an om4 with
-  bdphilli/om4#4 and asdex 0.6.2: without it, setting them up takes minutes (om4 colors
+  OpenMDAO/om4#546 (on bdphilli/om4 `main`) and asdex 0.6.2: without them, setting them up takes minutes (om4 colors
   their dense Jacobian row in a quadratic mode, and asdex 0.5.2 traces `jnp.quantile`
   in quadratic time).
 - Ported and tested: `uqpce/mdao`, its tests in `test_suite/test_uqpce/mdao`, and the
