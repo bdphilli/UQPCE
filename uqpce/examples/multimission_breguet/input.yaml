@@ -1,0 +1,35 @@
+Variable 0:
+  name: e
+  distribution: normal
+  mean: 0.85
+  stdev: 0.032
+  type: aleatory
+Variable 1:
+  name: c2
+  distribution: normal
+  mean: 0.42
+  stdev: 0.0125
+  type: aleatory
+Variable 2:
+  name: p_AR
+  distribution: normal
+  mean: 1.5
+  stdev: 0.025
+  type: aleatory
+Variable 3:
+  name: k_e
+  distribution: normal
+  mean: 0.0204
+  stdev: 0.00188
+  type: aleatory
+Variable 4:
+  name: CDA_fus
+  distribution: normal
+  mean: 1.5
+  stdev: 0.044
+  type: aleatory
+Settings:
+    order: 2
+    over_samp_ratio: 2
+    aleat_samp_size: 20000
+    track_convergence_off: True
