@@ -7,7 +7,7 @@ from om4.examples.multimission_breguet.multimission_breguet import (
     RANGES_KM,
     S_BOUNDS,
     SIZING_RANGE_KM,
-    T_SL_BOUNDS,
+    F_SL_BOUNDS,
     FleetCost,
     build_mission,
     mission_name,
@@ -18,7 +18,7 @@ from uqpce.mdao import interface
 from uqpce.mdao.uqpcegroup import UQPCEGroup
 
 # Units of the uncertain coefficients as they are given in the UQPCE input file.
-UNITS = {'e': None, 'c2': '1/h', 'p_AR': None, 'k_e': 'kg/N', 'CDA_fus': 'm**2'}
+UNITS = {'e': None, 'c2': '1/h', 'p_AR': None, 'mu_e': 'kg/N', 'CDA_fus': 'm**2'}
 
 
 def sample_name(j):
@@ -46,7 +46,7 @@ def build_sample():
             'collect': om.MuxComp(
                 vec_size=len(RANGES_KM), vars=[om.MuxVar(name='cost', shape=())]
             ),
-            'fleet': FleetCost(weights=FREQUENCIES),
+            'fleet': FleetCost(frequencies=FREQUENCIES),
         },
         connections=[
             *(
@@ -55,12 +55,12 @@ def build_sample():
             ),
             om.Connection(src='collect.cost', tgt='fleet.cost'),
         ],
-        promotes_inputs=['S', 'AR', 'T_SL'],
+        promotes_inputs=['S', 'AR', 'F_SL'],
     )
 
 
 def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
-    """Minimize mean + std_factor * std of the fleet cost over S, AR and T_SL.
+    """Minimize mean + std_factor * std of the fleet cost over S, AR and F_SL.
 
     The fleet cost is evaluated at every sample of the run matrix, each sample with its
     own aircraft and missions, and UQPCE turns the samples into its mean and standard
@@ -106,8 +106,8 @@ def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
                 lower=AR_BOUNDS[0], upper=AR_BOUNDS[1],
                 transform=AffineTransform.from_ref_ref0(ref=10.0),
             ),
-            'T_SL': om.DesignVar(
-                lower=T_SL_BOUNDS[0], upper=T_SL_BOUNDS[1],
+            'F_SL': om.DesignVar(
+                lower=F_SL_BOUNDS[0], upper=F_SL_BOUNDS[1],
                 transform=AffineTransform.from_ref_ref0(ref=1e5),
             ),
         },
@@ -129,7 +129,7 @@ def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
     # Deterministic optimum of the multi-mission example.
     prob.set_val('S', 98.92)
     prob.set_val('AR', 9.501)
-    prob.set_val('T_SL', 211.7e3)
+    prob.set_val('F_SL', 211.7e3)
 
     return prob
 
@@ -148,7 +148,7 @@ if __name__ == '__main__':
 
     print('Design Variable S is ', prob.get_val('S'))
     print('Design Variable AR is ', prob.get_val('AR'))
-    print('Design Variable T_SL is ', prob.get_val('T_SL'))
+    print('Design Variable F_SL is ', prob.get_val('F_SL'))
     print('Mean of fleet cost is ', prob.get_val('mean'))
     print('Standard deviation of fleet cost is ', prob.get_val('std'))
     print('mean_plus_std is ', prob.get_val('mean_plus_std'))

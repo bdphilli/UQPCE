@@ -17,7 +17,7 @@ Variable 2:
   stdev: 0.1
   type: aleatory
 Variable 3:
-  name: k_e
+  name: mu_e
   distribution: normal
   mean: 0.0204
   stdev: 0.00306

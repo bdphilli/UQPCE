@@ -47,8 +47,8 @@ class TestMultimissionBreguetUQ(unittest.TestCase):
         """The totals of mean_plus_std match central finite differences away from the
         optimum, where they are not small."""
         prob = self.prob
-        steps = {'S': 1e-2, 'AR': 1e-3, 'T_SL': 1.0}
-        point = {'S': 105.0, 'AR': 9.0, 'T_SL': 220e3}
+        steps = {'S': 1e-2, 'AR': 1e-3, 'F_SL': 1.0}
+        point = {'S': 105.0, 'AR': 9.0, 'F_SL': 220e3}
         for name, val in point.items():
             prob.set_val(name, val)
         prob.run_model()
