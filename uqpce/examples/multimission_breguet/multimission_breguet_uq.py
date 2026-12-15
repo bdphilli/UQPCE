@@ -8,7 +8,6 @@ from om4.examples.multimission_breguet.multimission_breguet import (
     S_BOUNDS,
     SIZING_RANGE_KM,
     F_SL_BOUNDS,
-    FleetCost,
     build_mission,
     mission_name,
 )
@@ -22,8 +21,8 @@ UNITS = {'e': None, 'c2': '1/h', 'p_AR': None, 'mu_e': 'kg/N', 'CDA_fus': 'm**2'
 
 
 def sample_name(j):
-    """Subsystem name of the aircraft and missions for run-matrix sample j."""
-    return f'sample_{j}'
+    """Path of the aircraft and missions for run-matrix sample j."""
+    return f'samples.sample_{j}'
 
 
 def build_sample():
@@ -43,28 +42,27 @@ def build_sample():
             # The sizing mission runs first: it computes the weights.
             sizing: missions.pop(sizing),
             **missions,
-            'collect': om.MuxComp(
-                vec_size=len(RANGES_KM), vars=[om.MuxVar(name='cost', shape=())]
+            # Fleet cost: the mission costs weighted by how often each mission is flown.
+            'fleet': om.AddSubtractComp(
+                output_name='obj',
+                input_names=[f'cost_{R:.0f}km' for R in RANGES_KM],
+                scaling_factors=list(FREQUENCIES),
             ),
-            'fleet': FleetCost(frequencies=FREQUENCIES),
         },
         connections=[
-            *(
-                om.Connection(src=f'{mission_name(R)}.cost', tgt=f'collect.cost_{i}')
-                for i, R in enumerate(RANGES_KM)
-            ),
-            om.Connection(src='collect.cost', tgt='fleet.cost'),
+            om.Connection(src=f'{mission_name(R)}.cost', tgt=f'fleet.cost_{R:.0f}km')
+            for R in RANGES_KM
         ],
         promotes_inputs=['S', 'AR', 'F_SL'],
     )
 
 
-def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
+def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True, nworkers=0):
     """Minimize mean + std_factor * std of the fleet cost over S, AR and F_SL.
 
     The fleet cost is evaluated at every sample of the run matrix, each sample with its
     own aircraft and missions, and UQPCE turns the samples into its mean and standard
-    deviation.
+    deviation. With ``nworkers`` > 1 the samples run in that many worker processes.
     """
     (
         var_basis, norm_sq, resampled_var_basis,
@@ -72,11 +70,14 @@ def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
         sig, run_matrix
     ) = interface.initialize(input_file, matrix_file)
 
-    samples = {sample_name(j): build_sample() for j in range(resp_cnt)}
+    samples = {f'sample_{j}': build_sample() for j in range(resp_cnt)}
 
     prob = om.Problem(model=om.Group(
         subsystems={
-            **samples,
+            # The samples are independent of each other, so they can run in parallel.
+            'samples': om.Group(
+                subsystems=samples, nworkers=nworkers, promotes_inputs=['S', 'AR', 'F_SL']
+            ),
             'collect': om.MuxComp(
                 vec_size=resp_cnt, vars=[om.MuxVar(name='fleet_cost', shape=())]
             ),
@@ -91,7 +92,7 @@ def build_problem(input_file, matrix_file, std_factor=1.0, optimizer=True):
         },
         connections=[
             *(
-                om.Connection(src=f'{name}.fleet.obj', tgt=f'collect.fleet_cost_{j}')
+                om.Connection(src=f'samples.{name}.fleet.obj', tgt=f'collect.fleet_cost_{j}')
                 for j, name in enumerate(samples)
             ),
             om.Connection(src='collect.fleet_cost', tgt='fleet_cost'),
@@ -143,8 +144,11 @@ if __name__ == '__main__':
     input_file = os.path.join(here, 'input.yaml') # The UQPCE input file; see UQPCE docs
     matrix_file = os.path.join(here, 'run_matrix.dat') # The UQPCE run matrix file; see UQPCE docs
 
-    prob = build_problem(input_file, matrix_file)
-    prob.run_optimizer()
+    # The 42 samples run in parallel worker processes, one per CPU core by default.
+    nworkers = os.cpu_count() or 1
+    prob = build_problem(input_file, matrix_file, nworkers=nworkers if nworkers > 1 else 0)
+    with prob.workers():
+        prob.run_optimizer()
 
     print('Design Variable S is ', prob.get_val('S'))
     print('Design Variable AR is ', prob.get_val('AR'))
