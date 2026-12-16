@@ -9,6 +9,7 @@ from om4.utils.types import FloatNpArray
 from uqpce.mdao.cdf.cdfcomp import CDFComp
 from uqpce.mdao.cdf.cdfgroup import CDFGroup
 from uqpce.mdao.coeffcomp import CoefficientsComp
+from uqpce.mdao.meanplusstdcomp import MeanPlusStdComp
 from uqpce.mdao.meanplusvarcomp import MeanPlusVarComp
 from uqpce.mdao.resamplecomp import ResampleComp
 from uqpce.mdao.sobolcomp import SobolComp
@@ -24,7 +25,8 @@ class UQPCEGroup(om.Group):
     variance, and confidence interval on a given response.
 
     Input: ``responses`` (one value per run-matrix sample). Outputs: ``matrix_coeffs``,
-    ``mean``, ``variance``, ``mean_plus_var``, ``resampled_responses``,
+    ``mean``, ``variance``, ``std``, ``mean_plus_var``, ``mean_plus_std``
+    (``mean + std_factor * std``), ``resampled_responses``,
     ``ci_lower`` and/or ``ci_upper``, and optionally ``sobols`` and ``total_sobols``.
 
     The subsystems are built from the fields when the group is constructed, so pass
@@ -71,6 +73,9 @@ class UQPCEGroup(om.Group):
         default=False,
         description='A flag for if the former complex-safe tanh method for '
         'calculating the confidence interval should be used.'
+    )
+    std_factor: float = Field(
+        default=1.0, description='The multiplier on the standard deviation in mean_plus_std.'
     )
     tanh_omega: float = Field(default=1e-6)
     sample_ref0: float = Field(
@@ -136,6 +141,11 @@ class UQPCEGroup(om.Group):
             'mean_plus_var_comp': MeanPlusVarComp(
                 promotes_inputs=['mean', 'variance'],
                 promotes_outputs=['mean_plus_var'],
+            ),
+            'mean_plus_std_comp': MeanPlusStdComp(
+                std_factor=float(opts['std_factor']),
+                promotes_inputs=['mean', 'variance'],
+                promotes_outputs=['std', 'mean_plus_std'],
             ),
         }
 
@@ -227,7 +237,7 @@ class MultiUQPCEGroup(UQPCEGroup):
         sample_ref = cls._update_tanh_option(opts['sample_ref'], iter_cnt)
 
         pce_outputs = ['variance', 'mean', 'resampled_responses',
-                       'matrix_coeffs', 'mean_plus_var']
+                       'matrix_coeffs', 'mean_plus_var', 'std', 'mean_plus_std']
 
         if tail == 'lower' or tail == 'both':
             pce_outputs.append('ci_lower')
@@ -241,7 +251,7 @@ class MultiUQPCEGroup(UQPCEGroup):
             name: opts[name] for name in (
                 'var_basis', 'norm_sq', 'significance', 'resampled_var_basis', 'tail',
                 'aleatory_cnt', 'epistemic_cnt', 'compute_sobols', 'model_matrix',
-                'use_tanh_ci',
+                'use_tanh_ci', 'std_factor',
             ) if name in opts
         }
 

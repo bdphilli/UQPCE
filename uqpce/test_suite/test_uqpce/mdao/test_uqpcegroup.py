@@ -58,7 +58,7 @@ class TestUQPCEGroup(unittest.TestCase):
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
-                use_tanh_ci=False,
+                use_tanh_ci=False, std_factor=2.0,
                 promotes_inputs=[('responses', 'f_abxy')], promotes_outputs=['*'],
             ),
         }))
@@ -69,10 +69,23 @@ class TestUQPCEGroup(unittest.TestCase):
         prob.run_model()
 
         self.fd_partials = prob.check_partials(differentiator='fd')
+        self.prob = prob
 
     def test_partials(self):
         assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
         assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
+
+    def test_mean_plus_std(self):
+        mean = self.prob.get_val('mean')
+        std = self.prob.get_val('std')
+        self.assertTrue(
+            np.isclose(std, np.sqrt(self.prob.get_val('variance'))).all(),
+            msg='UQPCEGroup is not calculating the standard deviation correctly'
+        )
+        self.assertTrue(
+            np.isclose(self.prob.get_val('mean_plus_std'), mean + 2.0 * std).all(),
+            msg='UQPCEGroup is not calculating mean_plus_std correctly'
+        )
 
 
 class TestMultiUQPCEGroup(unittest.TestCase):
@@ -127,7 +140,7 @@ class TestMultiUQPCEGroup(unittest.TestCase):
                 var_basis=var_basis, norm_sq=norm_sq, significance=sig,
                 resampled_var_basis=resampled_var_basis, tail='both',
                 aleatory_cnt=aleat_cnt, epistemic_cnt=epist_cnt,
-                use_tanh_ci=False,
+                use_tanh_ci=False, std_factor=2.0,
                 promotes_inputs=['*'], promotes_outputs=['*'],
             ),
         }))
@@ -138,10 +151,23 @@ class TestMultiUQPCEGroup(unittest.TestCase):
         prob.run_model()
 
         self.fd_partials = prob.check_partials(differentiator='fd')
+        self.prob = prob
 
     def test_partials(self):
         assert_check_partials(self.cs_partials, atol=1e-6, rtol=1e-6)
         assert_check_partials(self.fd_partials, atol=1e-6, rtol=1e-6)
+
+    def test_mean_plus_std(self):
+        mean = self.prob.get_val('f_abxy:mean')
+        std = self.prob.get_val('f_abxy:std')
+        self.assertTrue(
+            np.isclose(std, np.sqrt(self.prob.get_val('f_abxy:variance'))).all(),
+            msg='MultiUQPCEGroup is not calculating the standard deviation correctly'
+        )
+        self.assertTrue(
+            np.isclose(self.prob.get_val('f_abxy:mean_plus_std'), mean + 2.0 * std).all(),
+            msg='MultiUQPCEGroup is not calculating mean_plus_std correctly'
+        )
 
 
 if __name__ == '__main__':
