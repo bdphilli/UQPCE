@@ -1,5 +1,12 @@
 import os
 
+if __name__ == '__main__':
+    # The samples run in parallel worker processes, one per CPU core. Each process
+    # (this one and every worker) uses one numpy/BLAS thread so they do not compete
+    # for cores. This must be set before numpy is imported.
+    for var in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
+        os.environ.setdefault(var, '1')
+
 import om4.api as om
 from om4.examples.multimission_breguet.multimission_breguet import (
     AR_BOUNDS,
